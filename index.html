@@ -8,17 +8,18 @@
 </head>
 <body>
   <div id="app">
-    <div class="tv-frame">
-      <div class="tv-screen-container">
-        <canvas id="glCanvas"></canvas>
-        <div class="screen-glare"></div>
-        <div class="scanlines"></div>
-        <div id="signalOverlay" class="signal-overlay">
-          <div class="signal-name"></div>
-          <div class="signal-description"></div>
-          <div class="binary-stream"></div>
+    <div class="main-container">
+      <div class="tv-frame">
+        <div class="tv-screen-container">
+          <canvas id="glCanvas"></canvas>
+          <div class="screen-glare"></div>
+          <div class="scanlines"></div>
+          <div id="signalOverlay" class="signal-overlay">
+            <div class="signal-name"></div>
+            <div class="signal-description"></div>
+            <div class="binary-stream"></div>
+          </div>
         </div>
-      </div>
       
       <div class="tv-body">
         <div class="brand-label">CHANNEL ZERO</div>
@@ -70,6 +71,35 @@
           <div>Drag knobs to tune • Scroll to fine-tune</div>
           <div id="foundCount">Signals found: 0 / 4</div>
         </div>
+      </div>
+    </div>
+    
+    <div class="decode-terminal" id="decodeTerminal">
+      <div class="terminal-header">
+        <span class="terminal-title">DECODE TERMINAL</span>
+        <span class="terminal-status" id="terminalStatus">NO SIGNAL</span>
+      </div>
+      
+      <div class="terminal-controls">
+        <div class="mode-buttons">
+          <button class="mode-btn active" data-mode="raw">RAW</button>
+          <button class="mode-btn" data-mode="4bit">4-BIT</button>
+          <button class="mode-btn" data-mode="8bit">8-BIT</button>
+        </div>
+        <button class="copy-btn" id="copyBtn">
+          <span class="copy-icon">⎘</span>
+          <span class="copy-label">COPY</span>
+        </button>
+      </div>
+      
+      <div class="terminal-display" id="terminalDisplay">
+        <div class="terminal-line">awaiting transmission...</div>
+      </div>
+      
+      <div class="terminal-meta" id="terminalMeta">
+        <span>SOURCE: NONE</span>
+        <span>LENGTH: 0</span>
+        <span>CHECKSUM: --</span>
       </div>
     </div>
   </div>

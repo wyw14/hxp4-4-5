@@ -32,6 +32,11 @@ class Game {
   private binaryStream: string = '';
   private binaryTimer: number = 0;
 
+  private capturedData: string = '';
+  private capturedSignalName: string = '';
+  private decodeMode: 'raw' | '4bit' | '8bit' = 'raw';
+  private terminalStreamTimer: number = 0;
+
   private elements: {
     signalFill: HTMLElement;
     signalOverlay: HTMLElement;
@@ -40,6 +45,12 @@ class Game {
     binaryStream: HTMLElement;
     foundCount: HTMLElement;
     audioToggle: HTMLButtonElement;
+    decodeTerminal: HTMLElement;
+    terminalStatus: HTMLElement;
+    terminalDisplay: HTMLElement;
+    terminalMeta: HTMLElement;
+    copyBtn: HTMLButtonElement;
+    modeBtns: NodeListOf<HTMLButtonElement>;
   };
 
   constructor() {
@@ -61,7 +72,13 @@ class Game {
       signalDescription: get('signalOverlay').querySelector('.signal-description') as HTMLElement,
       binaryStream: get('signalOverlay').querySelector('.binary-stream') as HTMLElement,
       foundCount: get('foundCount'),
-      audioToggle: get('audioToggle') as HTMLButtonElement
+      audioToggle: get('audioToggle') as HTMLButtonElement,
+      decodeTerminal: get('decodeTerminal'),
+      terminalStatus: get('terminalStatus'),
+      terminalDisplay: get('terminalDisplay'),
+      terminalMeta: get('terminalMeta'),
+      copyBtn: get('copyBtn') as HTMLButtonElement,
+      modeBtns: document.querySelectorAll('.mode-btn') as NodeListOf<HTMLButtonElement>
     };
   }
 
@@ -123,6 +140,19 @@ class Game {
       this.renderer?.resize();
     });
 
+    this.elements.modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.mode as 'raw' | '4bit' | '8bit';
+        this.setDecodeMode(mode);
+      });
+    });
+
+    this.elements.copyBtn.addEventListener('click', () => {
+      this.copyToClipboard();
+    });
+
+    this.updateCopyButtonState();
+
     void this.knobController;
 
     this.animate();
@@ -164,6 +194,11 @@ class Game {
     this.elements.signalFill.style.width = `${fillPercent.toFixed(1)}%`;
 
     const shouldShowOverlay = this.smoothedStrength > 0.7;
+    const receivingSignal = this.smoothedStrength > 0.5 && Boolean(this.currentMatch.signal);
+
+    this.elements.terminalStatus.textContent = receivingSignal ? 'RECEIVING' : 'NO SIGNAL';
+    this.elements.terminalStatus.classList.toggle('active', receivingSignal);
+
     if (shouldShowOverlay !== this.signalOverlayActive) {
       this.signalOverlayActive = shouldShowOverlay;
       this.elements.signalOverlay.classList.toggle('active', shouldShowOverlay);
@@ -173,6 +208,15 @@ class Game {
         this.elements.signalName.textContent = signal.name;
         this.elements.signalDescription.textContent = signal.description;
         this.binaryStream = signal.fragmentPath;
+
+        const rawBinary = signal.fragmentPath.replace('#', '');
+        if (rawBinary !== this.capturedData) {
+          this.capturedData = rawBinary;
+          this.capturedSignalName = signal.name;
+          this.updateTerminalDisplay();
+          this.updateTerminalMeta();
+          this.updateCopyButtonState();
+        }
 
         if (!this.foundSignals.has(signal.id)) {
           this.foundSignals.add(signal.id);
@@ -191,6 +235,14 @@ class Game {
         display += Math.random() > 0.5 ? '1' : '0';
       }
       this.elements.binaryStream.textContent = display.substring(0, Math.min(len + extra, 80));
+    }
+
+    if (receivingSignal) {
+      this.terminalStreamTimer += 1;
+      if (this.terminalStreamTimer > 5) {
+        this.terminalStreamTimer = 0;
+        this.updateTerminalDisplay();
+      }
     }
   }
 
@@ -230,6 +282,196 @@ class Game {
     }
 
     requestAnimationFrame(() => this.animate());
+  }
+
+  private setDecodeMode(mode: 'raw' | '4bit' | '8bit'): void {
+    this.decodeMode = mode;
+    this.elements.modeBtns.forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+    this.updateTerminalDisplay();
+  }
+
+  private updateTerminalDisplay(): void {
+    const display = this.elements.terminalDisplay;
+    
+    if (!this.capturedData) {
+      display.innerHTML = '<div class="terminal-line">awaiting transmission...</div>';
+      return;
+    }
+
+    let content = '';
+    const timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
+    content += `<div class="terminal-line" style="color: #44aa44; opacity: 0.7; margin-bottom: 8px;">[${timestamp}] SIGNAL: ${this.capturedSignalName}</div>`;
+
+    switch (this.decodeMode) {
+      case 'raw':
+        content += this.formatRaw();
+        break;
+      case '4bit':
+        content += this.format4Bit();
+        break;
+      case '8bit':
+        content += this.format8Bit();
+        break;
+    }
+
+    display.innerHTML = content;
+    display.scrollTop = display.scrollHeight;
+  }
+
+  private formatRaw(): string {
+    const data = this.capturedData;
+    let display = data;
+    
+    if (this.smoothedStrength > 0.5) {
+      const extraBits = Math.floor(Math.random() * 8) + 2;
+      for (let i = 0; i < extraBits; i++) {
+        display += Math.random() > 0.5 ? '1' : '0';
+      }
+    }
+
+    let lines = '';
+    for (let i = 0; i < display.length; i += 32) {
+      const chunk = display.substring(i, i + 32);
+      const offset = i.toString().padStart(4, '0');
+      lines += `<div class="terminal-line"><span style="color: #44aa44; opacity: 0.6;">${offset}:</span> ${chunk}</div>`;
+    }
+    return lines;
+  }
+
+  private format4Bit(): string {
+    const data = this.capturedData;
+    const groups: string[] = [];
+    
+    for (let i = 0; i < data.length; i += 4) {
+      const chunk = data.substring(i, i + 4).padEnd(4, '0');
+      groups.push(chunk);
+    }
+
+    let lines = '';
+    for (let i = 0; i < groups.length; i += 8) {
+      const lineGroups = groups.slice(i, i + 8);
+      const binaryHtml = lineGroups.map(g => `<span class="binary-group">${g}</span>`).join('');
+      const hexHtml = lineGroups.map(g => `<span class="binary-group hex">${this.binaryToHex(g)}</span>`).join('');
+      lines += `<div class="terminal-line group-4" style="margin-bottom: 4px;">${binaryHtml}</div>`;
+      lines += `<div class="terminal-line group-4" style="margin-bottom: 12px;">${hexHtml}</div>`;
+    }
+    return lines;
+  }
+
+  private format8Bit(): string {
+    const data = this.capturedData;
+    const groups: string[] = [];
+    
+    for (let i = 0; i < data.length; i += 8) {
+      const chunk = data.substring(i, i + 8).padEnd(8, '0');
+      groups.push(chunk);
+    }
+
+    let lines = '';
+    for (let i = 0; i < groups.length; i += 4) {
+      const lineGroups = groups.slice(i, i + 4);
+      const offset = (i * 8).toString().padStart(4, '0');
+      const binaryHtml = lineGroups.map(g => `<span class="binary-group">${g}</span>`).join('');
+      const hexHtml = lineGroups.map(g => `<span class="binary-group hex">${this.binaryToHex(g)}</span>`).join('');
+      const ascii = lineGroups.map(g => {
+        const code = parseInt(g, 2);
+        return (code >= 32 && code <= 126) ? String.fromCharCode(code) : '.';
+      }).join('');
+      
+      lines += `<div class="terminal-line" style="margin-bottom: 2px;"><span style="color: #44aa44; opacity: 0.6;">${offset}:</span></div>`;
+      lines += `<div class="terminal-line group-8" style="margin-bottom: 2px;">${binaryHtml}</div>`;
+      lines += `<div class="terminal-line group-8" style="margin-bottom: 2px;">${hexHtml}</div>`;
+      lines += `<div class="terminal-line" style="color: #ffaa00; margin-bottom: 12px;">ASCII: "${ascii}"</div>`;
+    }
+    return lines;
+  }
+
+  private binaryToHex(binary: string): string {
+    return parseInt(binary, 2).toString(16).toUpperCase().padStart(Math.ceil(binary.length / 4), '0');
+  }
+
+  private updateTerminalMeta(): void {
+    const meta = this.elements.terminalMeta;
+    const source = this.capturedSignalName || 'NONE';
+    const length = this.capturedData.length;
+    const checksum = this.capturedData ? this.calculateChecksum(this.capturedData) : '--';
+    
+    meta.innerHTML = `
+      <span>SOURCE: ${source}</span>
+      <span>LENGTH: ${length}</span>
+      <span>CHECKSUM: ${checksum}</span>
+    `;
+  }
+
+  private calculateChecksum(data: string): string {
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 8) {
+      const byte = data.substring(i, i + 8).padEnd(8, '0');
+      sum += parseInt(byte, 2);
+    }
+    return (sum % 256).toString(16).toUpperCase().padStart(2, '0');
+  }
+
+  private updateCopyButtonState(): void {
+    this.elements.copyBtn.disabled = !this.capturedData;
+  }
+
+  private async copyToClipboard(): Promise<void> {
+    if (!this.capturedData) return;
+
+    let textToCopy = '';
+    switch (this.decodeMode) {
+      case 'raw':
+        textToCopy = this.capturedData;
+        break;
+      case '4bit':
+        for (let i = 0; i < this.capturedData.length; i += 4) {
+          const chunk = this.capturedData.substring(i, i + 4).padEnd(4, '0');
+          textToCopy += `${chunk} (${this.binaryToHex(chunk)})\n`;
+        }
+        break;
+      case '8bit':
+        for (let i = 0; i < this.capturedData.length; i += 8) {
+          const chunk = this.capturedData.substring(i, i + 8).padEnd(8, '0');
+          const code = parseInt(chunk, 2);
+          const ascii = (code >= 32 && code <= 126) ? String.fromCharCode(code) : '.';
+          textToCopy += `${chunk} | ${this.binaryToHex(chunk)} | ${ascii}\n`;
+        }
+        break;
+    }
+
+    const showCopiedState = () => {
+      const btn = this.elements.copyBtn;
+      btn.classList.add('copied');
+      const originalLabel = btn.querySelector('.copy-label')!.textContent;
+      btn.querySelector('.copy-label')!.textContent = 'COPIED';
+      
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.querySelector('.copy-label')!.textContent = originalLabel;
+      }, 1500);
+    };
+
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      showCopiedState();
+    } catch (e) {
+      try {
+        const textArea = document.createElement('textarea');
+        textArea.value = textToCopy;
+        textArea.style.position = 'fixed';
+        textArea.style.left = '-9999px';
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+        showCopiedState();
+      } catch (e2) {
+        console.error('Copy failed:', e2);
+      }
+    }
   }
 }
 
